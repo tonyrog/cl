@@ -1,0 +1,21 @@
+%% -*- erlang -*-
+%% On Windows the NIF is built by c_src/Makefile, which knows MSVC and
+%% OPENCL_DIR: natively, and when cross-building from WSL with
+%% win32/SetupWSLcross.bat of Wings 3D, which sets WSLcross=true. rebar3
+%% sees Linux there, so the port compiler plugin would build a Linux
+%% library instead. Everywhere else pc builds the NIF.
+case os:type() =:= {win32, nt} orelse os:getenv("WSLcross") =:= "true" of
+    true ->
+        NoPc = fun({Hook, Hooks}) ->
+                       {Hook, Hooks -- [H || {_, {pc, _}} = H <- Hooks]}
+               end,
+        ProviderHooks = lists:map(NoPc, proplists:get_value(provider_hooks, CONFIG, [])),
+        PostHooks = proplists:get_value(post_hooks, CONFIG, []),
+        Config1 = lists:keydelete(plugins, 1, CONFIG),
+        Config2 = lists:keystore(provider_hooks, 1, Config1, {provider_hooks, ProviderHooks}),
+        Config3 = lists:keystore(pre_hooks, 1, Config2, {pre_hooks, [{compile, "make -C c_src"}]}),
+        lists:keystore(post_hooks, 1, Config3,
+                       {post_hooks, PostHooks ++ [{clean, "make -C c_src clean"}]});
+    false ->
+        CONFIG
+end.
