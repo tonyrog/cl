@@ -1,6 +1,6 @@
 Welcome to the Erlang OpenCL binding
 
-To get started you need erlang, preferably R16B or later.
+To get started you need Erlang/OTP 21 or later.
 You also need 'rebar3' and a 'C' compiler, i.e.
 GCC (or CL.EXE) and a machine with OpenCL installed.
 
