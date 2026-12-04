@@ -5,6 +5,14 @@
 -module(cl_SUITE).
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 
+-ifdef(OTP_RELEASE). %% this implies 21 or higher
+-define(EXCEPTION(Class, Reason, Stacktrace), Class:Reason:Stacktrace).
+-define(GET_STACK(Stacktrace), Stacktrace).
+-else.
+-define(EXCEPTION(Class, Reason, _), Class:Reason).
+-define(GET_STACK(_), erlang:get_stacktrace()).
+-endif.
+
 -include("cl.hrl").
 
 all() ->
@@ -22,9 +30,9 @@ init_per_suite(Config) ->
 	{ok, [Type|_]} = cl:get_device_info(clu:device(CLU), type),
 	clu:teardown(CLU),
 	[{type, Type}|Config]
-    catch _:Reason ->
+    catch ?EXCEPTION(_, Reason, Stacktrace) ->
 	    io:format("Skipping test case failed to figure out cl device~n"),
-	    io:format("~p: ~p~n",[Reason, erlang:get_stacktrace()]),
+	    io:format("~p: ~p~n",[Reason, ?GET_STACK(Stacktrace)]),
 	    {skip, "Can not find cl type"}
     end.
 
