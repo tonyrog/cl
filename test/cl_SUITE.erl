@@ -22,9 +22,9 @@ init_per_suite(Config) ->
 	{ok, [Type|_]} = cl:get_device_info(clu:device(CLU), type),
 	clu:teardown(CLU),
 	[{type, Type}|Config]
-    catch _:Reason ->
+    catch _:Reason:Stacktrace ->
 	    io:format("Skipping test case failed to figure out cl device~n"),
-	    io:format("~p: ~p~n",[Reason, erlang:get_stacktrace()]),
+	    io:format("~p: ~p~n",[Reason, Stacktrace]),
 	    {skip, "Can not find cl type"}
     end.
 
