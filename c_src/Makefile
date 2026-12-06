@@ -120,13 +120,22 @@ ifeq ($(WIN32_CL), Yes)
   endif
   CFLAGS = /FS /Zi /nologo /W1 -DWIN32 -D__WIN32__ $(WIN_DEBUG)
   CFLAGS += /I$(OPENCL_DIR)/include /I$(ERL_C_INCLUDE_DIR)
-  LD_SHARED=link.exe /DLL
+  ifeq ($(MINGW), Yes)
+    LD_SHARED="$(shell dirname "$$(command -v cl.exe)")/link.exe" /DLL
+  else
+    LD_SHARED=link.exe /DLL
+  endif
   OUT_L=/OUT:
   ifeq ($(WORDSIZE), 32)
     LDFLAGS += /NOLOGO $(OPENCL_DIR)/lib/x86/OpenCL.lib
   else
     CFLAGS  += -DWIN_X64
-    LDFLAGS += /NOLOGO $(OPENCL_DIR)/lib/x64/OpenCL.lib
+    ifneq ($(findstring ARM64,$(shell cl.exe 2>&1)), )
+       # Khronos OpenCL-SDK install layout
+       LDFLAGS += /NOLOGO $(OPENCL_DIR)/lib/OpenCL.lib
+    else
+       LDFLAGS += /NOLOGO $(OPENCL_DIR)/lib/x64/OpenCL.lib
+    endif
   endif
 endif
 
