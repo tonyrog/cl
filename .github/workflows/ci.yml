@@ -1,0 +1,131 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REBAR3_VERSION: '3.27.0'
+
+jobs:
+  # The NIF is built by the rebar3 port compiler plugin (pc). pocl gives
+  # a CPU OpenCL platform, so the smoke test also checks that the NIF
+  # finds a platform. The arm64 runner covers issue #39 (no -m64).
+  linux:
+    name: Linux ${{ matrix.arch }} OTP ${{ matrix.otp }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, arch: x86_64, otp: '28'}
+          - {os: ubuntu-24.04, arch: x86_64, otp: '29'}
+          - {os: ubuntu-24.04-arm, arch: arm64, otp: '29'}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ matrix.otp }}
+          rebar3-version: ${{ env.REBAR3_VERSION }}
+
+      - name: Install OpenCL headers, ICD loader and pocl
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ocl-icd-opencl-dev pocl-opencl-icd
+
+      - name: Build
+        run: rebar3 compile
+
+      - name: Smoke test
+        run: |
+          test -f priv/cl_nif.so
+          erl -noshell -pa _build/default/lib/cl/ebin -eval '
+              erlang:display(cl:versions()),
+              {ok, [_|_]} = Ps = cl:get_platform_ids(),
+              erlang:display(Ps),
+              halt().'
+
+  # Apple's OpenCL framework is always there, but the runner VM may have
+  # no OpenCL device, so only require that the NIF loads.
+  macos:
+    name: macOS arm64 OTP 29
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: '29'
+          rebar3-version: ${{ env.REBAR3_VERSION }}
+
+      - name: Build
+        run: rebar3 compile
+
+      - name: Smoke test
+        run: |
+          test -f priv/cl_nif.so
+          erl -noshell -pa _build/default/lib/cl/ebin -eval '
+              erlang:display(cl:versions()),
+              erlang:display(cl:get_platform_ids()),
+              halt().'
+
+  # Native Windows build, no WSL: rebar.config.script runs c_src/Makefile
+  # there. MSVC (cl.exe, link.exe) comes from vcvarsall; GNU make, uname
+  # and sh from the MSYS2 that the runner image has in C:\msys64. MSYS2
+  # goes last on PATH, so MSVC's link.exe wins over coreutils' link.exe.
+  windows:
+    name: Windows x64 OTP 29 (MSVC)
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: '29'
+          rebar3-version: ${{ env.REBAR3_VERSION }}
+
+      - name: Install GNU make (MSYS2)
+        run: C:\msys64\usr\bin\pacman.exe -Sy --noconfirm --needed make
+
+      # The same OpenCL headers and import library as the Wings3D CI. The
+      # zip has lib/x86_64, c_src/Makefile wants $(OPENCL_DIR)/lib/x64.
+      - name: Fetch OpenCL SDK
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri https://github.com/GPUOpen-LibrariesAndSDKs/OCL-SDK/files/1406216/lightOCLSDK.zip -OutFile lightOCLSDK.zip
+          Expand-Archive lightOCLSDK.zip -DestinationPath OpenCL
+          Rename-Item OpenCL/lib/x86_64 x64
+          if (-not (Test-Path OpenCL/lib/x64/OpenCL.lib)) { exit 1 }
+
+      - name: Build
+        shell: cmd
+        run: |
+          SET VSWHERE="%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+          FOR /F "delims=" %%P IN ('%VSWHERE% -latest -property installationPath') DO (
+            SET "VCVARSALL=%%P\VC\Auxiliary\Build\vcvarsall.bat"
+          )
+          call "%VCVARSALL%" x64 || exit /b 1
+          SET "PATH=%PATH%;C:\msys64\usr\bin"
+          SET MSYSTEM=MINGW64
+          SET "OPENCL_DIR=%CD:\=/%/OpenCL"
+          rem rebar3 is a .cmd script; without call this script would stop there
+          call rebar3 compile || exit /b 1
+          if not exist priv\cl_nif.dll exit /b 1
+          dumpbin /nologo /dependents priv\cl_nif.dll
+
+      # The runner has no GPU driver and maybe no OpenCL.dll, so a failure
+      # to load is reported but does not fail the job.
+      - name: Load NIF (informational)
+        continue-on-error: true
+        shell: cmd
+        run: erl -noshell -pa _build/default/lib/cl/ebin -eval "erlang:display(cl:versions()), erlang:display(cl:get_platform_ids()), halt()."
