@@ -35,7 +35,7 @@
 #define CL_USE_DEPRECATED_OPENCL_1_1_APIS 1
 #define CL_TARGET_OPENCL_VERSION 210
 
-#ifdef DARWIN
+#ifdef __APPLE__
 #include <OpenCL/opencl.h>
 #else
 #include <CL/cl.h>
@@ -7606,7 +7606,7 @@ HMODULE dlopen(const CHAR *DLL, int unused) {
 }
 #else
 typedef void * DL_LIB_P;
-# ifdef DARWIN
+# ifdef __APPLE__
 #   define OPENCL_LIB "/System/Library/Frameworks/OpenCL.framework/OpenCL"
 # else
 #   define OPENCL_LIB "libOpenCL.so.1"
